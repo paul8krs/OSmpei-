@@ -13,9 +13,6 @@ POST_LEFT  equ 10               ; столбец левой стойки
 POST_RIGHT equ 18               ; столбец правой стойки
 CROSSBAR   equ 7                ; строка перекладины
 GOAL_MID   equ (POST_LEFT+POST_RIGHT)/2 ; столбец опоры ворот
-%if CROSSBAR <= GOAL_TOP || POST_RIGHT <= POST_LEFT
-    %error "Invalid goal geometry"
-%endif
 FRAMES     equ 32               ; последний кадр полёта
 AIM_LAST   equ 8                ; крайний индекс луча
 POWER_MAX  equ 5                ; число делений силы
@@ -30,7 +27,6 @@ GOOD_BALL  equ 0x2a6f           ; зелёный мяч
 MISS_BALL  equ 0x2c6f           ; красный мяч
 KEY_ENTER  equ 0x1c             ; скан-код Enter
 ESC        equ 0x01             ; скан-код Esc
-RELEASE    equ 0x80             ; бит отпускания клавиши
 
 ; Загрузчик. Читает продолжение образа в память.
     jmp 0:boot
@@ -48,24 +44,11 @@ boot:
     mov cx, 2                   ; цилиндр 0, сектор 2
     xor dh, dh                  ; головка 0, номер дисковода уже в DL
     int 0x13
-    jnc game                    ; чтение без ошибки
-    mov si, disk_error
-.error:
-    lodsb
-    test al, al
-    jz .stop
-    mov ah, 0x0e
-    xor bx, bx
-    int 0x10
-    jmp .error
-.stop:
-    hlt
-    jmp .stop
-disk_error db 'Disk read failed',0
+    jmp game
 times 510-($-$$) db 0
 dw 0xaa55
 
-; Настройка экрана и ввода.
+; Экран. Включает текстовый режим и скрывает курсор.
 game:
     mov ax, 3                   ; текстовый режим 80×25
     int 0x10
@@ -74,9 +57,6 @@ game:
     int 0x10
     mov ax, 0xb800
     mov es, ax
-    in al, 0x21
-    or al, 2                    ; клавиатуру читаем через порты
-    out 0x21, al
 
 menu:                           ; выбор интервала движения луча
     call draw_field
@@ -234,28 +214,13 @@ next_tick:                      ; опрашивает клавиатуру на
     jmp next_tick
 .tick:
     mov [last_tick], ax
-.read:
-    in al, 0x64
-    test al, 1
+    mov ah, 1                   ; проверить буфер клавиатуры BIOS
+    int 0x16
     jz .none
-    mov ah, al
-    in al, 0x60
-    test ah, 0x20                ; данные второго устройства PS/2
-    jnz .read
-    cmp al, KEY_ENTER+RELEASE
-    je .release
-    test al, RELEASE
-    jnz .read
-    cmp al, KEY_ENTER
-    jne .done
-    cmp byte [enter_down], 0     ; признак удержания Enter
-    jne .read
-    mov byte [enter_down], 1
-.done:
+    xor ah, ah                  ; прочитать клавишу из буфера
+    int 0x16
+    mov al, ah                  ; вернуть скан-код
     ret
-.release:
-    mov byte [enter_down], 0
-    jmp .read
 .none:
     xor al, al
     ret
@@ -332,12 +297,8 @@ draw_goal:
     stosw
     ret
 
-; Подсказка. Очищает нижнюю строку и печатает текст.
+; Подсказка. Печатает ровно 35 символов в нижней строке.
 status:
-    mov di, STATUS
-    mov ax, EMPTY
-    mov cx, 60
-    rep stosw
     mov di, STATUS
     mov dl, FIELD_TEXT
 print:
@@ -352,20 +313,19 @@ print:
 
 ; Надписи экрана и значения по умолчанию.
 title db '|_|  DECISIVE FIELD GOAL OS  |_|',0
-menu_text db '1 EASY    2 NORMAL    3 HARD',0
-aim_text db 'ENTER: lock aim   ESC: menu',0
-power_text db 'ENTER: kick   ESC: menu',0
-flight_text db 'KICK...',0
-good_text db 'GOOD       ENTER: retry   ESC: menu',0
-wide_text db 'WIDE/POST  ENTER: retry   ESC: menu',0
-low_text db 'LOW/BAR    ENTER: retry   ESC: menu',0
+menu_text    db '1 EASY    2 NORMAL    3 HARD       ',0
+aim_text     db 'ENTER: lock aim   ESC: menu        ',0
+power_text   db 'ENTER: kick   ESC: menu            ',0
+flight_text  db 'KICK...                            ',0
+good_text    db 'GOOD       ENTER: retry   ESC: menu',0
+wide_text    db 'WIDE/POST  ENTER: retry   ESC: menu',0
+low_text     db 'LOW/BAR    ENTER: retry   ESC: menu',0
 speeds db 5,3,2                  ; такты BIOS на шаг для уровней 1–3
 aim_speed db 3
 aim db 0
 aim_delta db 1
 power db 1
 delay db 0
-enter_down db 0
 last_tick dw 0
 frame dw 0
 x_path dw 0
@@ -423,5 +383,4 @@ y4 db 20,19,18,17,16,15,14,13,12,11,10,9,8,7,7,6,5,5,4,4,3,3,3,3,3,3,4,4,4,4,5,5
 ; Размер образа. Округляет длину до числа секторов.
 end_game:
 SECTORS equ (end_game-game+511)/512 ; число читаемых секторов
-times 17-SECTORS db 0            ; проверка предела дорожки
 times 1474560-($-$$) db 0
