@@ -146,8 +146,8 @@ long long nanoseconds(Clock::time_point begin, Clock::time_point end) {
 
 bool heapMatches(Heap& data, const Numbers& expected) {
     if (data.size() != expected.size()) return false;
-    for (auto it = expected.rbegin(); it != expected.rend(); ++it) {
-        if (data.top() != *it) return false;
+    for (std::size_t i = expected.size(); i > 0; --i) {
+        if (data.top() != expected[i - 1]) return false;
         data.pop();
     }
     return true;
